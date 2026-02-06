@@ -39,7 +39,7 @@ X-Distance / Y-Distance: (Spacing between sections)
 
 Data Source: When prompted, select the CROSS SECTION.csv file.
 
-Generation: The script will automatically process the data and draw all 99 sections according to the coordinate logic.
+Generation: The script will automatically process the data and draw all 99 sections (due to some issue i have added 20 sections for now) according to the coordinate logic.
 
 Technical Logic & Future Improvements
 The core logic utilizes fixed structural parameters while dynamically calculating the tunnel centerline and width based on CSV-provided coordinates. This ensures the raft is constructed perfectly relative to the superelevation of each specific chainage.
