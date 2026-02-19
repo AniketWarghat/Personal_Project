@@ -1,153 +1,138 @@
-;;; ===========================================================================
-;;; BR-REBAR SYSTEM - METERS OFFSET & SCALED WIDTH
-;;; ===========================================================================
+;; ==========================================================
+;; GLOBAL HELPER: XData Attachment
+;; (This only needs to appear once in the file)
+;; ==========================================================
+(defun BR-AttachXData (ename dia cover mark remark)
+  (if (not (tblsearch "APPID" "ANIKET_REBAR")) (regapp "ANIKET_REBAR"))
+  (setq xdata (list (list -3 (list "ANIKET_REBAR" 
+                                   (cons 1040 dia) 
+                                   (cons 1040 cover) 
+                                   (cons 1000 mark) 
+                                   (cons 1000 remark)))))
+  (entmod (append (entget ename) xdata))
+)
 
-(regapp "REBAR_DATA")
+;; ==========================================================
+;; COMMAND 1: REBAR (Draws directly on face and shrinks)
+;; ==========================================================
+(defun c:REBAR (/ dia cover mark p1 ent unit_factor remk rad cv_val end_param new_start new_end elist)
+  (vl-load-com)
+  (setq unit_factor (cond ((= (getvar "INSUNITS") 5) 0.1) ((= (getvar "INSUNITS") 6) 0.001) (t 1.0)))
+  (setq dia (cond ((getreal "\nEnter Bar Diameter (mm) <16>: ")) (t 16.0)))
+  (setq cover (cond ((getreal "\nEnter Concrete Cover (mm) <40>: ")) (t 40.0)))
+  (setq mark (cond ((getstring t "\nEnter Bar Mark <A1>: ")) (t "A1")))
+  (setq remk "Longitudinal Top Bar" rad (* dia 2.0) cv_val (* cover unit_factor))
 
-;;; --- 1. CREATION COMMAND ---
-(defun c:BR (/ ename dia cover barmark spacing drawWidth m_rad offDist sidePt)
-  ;; Collect Inputs in mm as requested in your previous logic 
-  (setq dia (getreal "\nDiameter (mm) <16>: ")
-        dia (if dia dia 16.0)
-        cover (getreal "\nCover (mm) <40>: ")
-        cover (if cover cover 40.0)
-        barmark (getstring T "\nBar Mark <A1>: ")
-        barmark (if (= barmark "") "A1" barmark)
-        spacing (getint "\nSpacing (mm) <200>: ")
-        spacing (if spacing spacing 200))
+  (if (not (tblsearch "LAYER" "RF-LREBAR")) (command "-layer" "m" "RF-LREBAR" "c" "1" "" "") (setvar "CLAYER" "RF-LREBAR"))
 
-  ;; METERS CONVERSIONS 
-  (setq drawWidth (/ dia 1000.0))                     ; Width in m
-  (setq m_rad (/ (* dia 2.0) 1000.0))                 ; Mandrel Radius in m
-  (setq offDist (/ (+ cover (/ dia 2.0)) 1000.0))     ; OFFSET IN METERS
-
-  (setvar "FILLETRAD" m_rad)
-  (setvar "PLINETYPE" 2)
-
-  (princ (strcat "\nDraw along concrete face (Offset will be " (rtos offDist 2 4) "m):"))
-  (command "_.pline")
-  (while (> (getvar "CMDACTIVE") 0) (command pause))
-  
-  (setq ename (entlast))
-  
-  (if ename
+  (setq p1 (getpoint "\nSpecify start point of rebar: "))
+  (if p1
     (progn
-      (setq sidePt (getpoint "\nClick on the SIDE to offset the bar towards: "))
-      
-      ;; 1. OFFSET IN METERS 
-      (command "_.offset" offDist ename sidePt "")
-      
-      ;; 2. Cleanup original trace line
-      (entdel ename)
-      (setq ename (entlast))
-
-      ;; 3. Apply Mandrel Fillets
-      (command "_.fillet" "_P" ename)
-      
-      ;; 4. Apply Scaled Width (m)
-      (command "_.pedit" ename "_W" drawWidth "_X")
-      
-      ;; 5. Attach XDATA
-      (BR-UpdateXdata ename dia cover barmark spacing)
-      
-      (princ (strcat "\nRebar " barmark " created with " (rtos offDist 2 4) "m offset."))
+      (command "_.pline" p1)
+      (while (= 1 (getvar "CMDACTIVE")) (command pause))
+      (setq ent (entlast))
+      (setq end_param (vlax-curve-getEndParam ent))
+      (if (> (vlax-curve-getDistAtParam ent end_param) (* 2 cv_val))
+        (progn
+          (setq new_start (vlax-curve-getPointAtDist ent cv_val)
+                new_end (vlax-curve-getPointAtDist ent (- (vlax-curve-getDistAtParam ent end_param) cv_val))
+                elist (entget ent)
+                elist (subst (cons 10 (list (car new_start) (cadr new_start))) (assoc 10 elist) elist))
+          (entmod elist)
+          (setq elist (reverse (entget ent))
+                elist (subst (cons 10 (list (car new_end) (cadr new_end))) (assoc 10 elist) elist))
+          (entmod (reverse elist))))
+      (setvar "FILLETRAD" (* rad unit_factor))
+      (command "_.fillet" "_p" ent)
+      (command "_.pedit" ent "_w" (* dia unit_factor) "")
+      (BR-AttachXData ent dia cover mark remk)
     )
   )
   (princ)
 )
 
-;;; --- 2. EDIT COMMAND ---
-;;; --- 2. UPDATED EDIT COMMAND WITH FALLBACK ---
-(defun c:BREDIT (/ ss ename xdata dia cover barmark spacing)
-  ;; Check for an existing selection (from the double-click)
-  (setq ss (ssget "_I")) 
-  (if (null ss) (setq ss (ssget ":S:E" '((0 . "LWPOLYLINE")))))
+;; ==========================================================
+;; COMMAND 2: RBOFFSET (Rebar Offset)
+;; ==========================================================
+(defun c:RBOFFSET (/ dia cover mark p1 ent unit_factor remk rad cv_val ins_pt red_len end_param new_start new_end elist)
+  (vl-load-com)
+
+  ;; 1. Setup Units & Defaults
+  (setq unit_factor (cond 
+    ((= (getvar "INSUNITS") 5) 0.1)   ; cm
+    ((= (getvar "INSUNITS") 6) 0.001) ; m
+    (t 1.0)                          ; mm
+  ))
   
-  (if ss
-    (progn
-      (setq ename (ssname ss 0)
-            xdata (assoc -3 (entget ename '("REBAR_DATA"))))
-      
-      ;; 1. Check if it is a REBAR object
-      (if xdata
-        (progn
-          (setq xdata (cdadr xdata)
-                dia     (cdr (assoc 1040 xdata))
-                cover   (cdr (assoc 1040 (cdr (member (assoc 1040 xdata) xdata))))
-                barmark (cdr (assoc 1000 (cdr (member (assoc 1000 xdata) xdata))))
-                spacing (cdr (assoc 1070 xdata)))
-          (BR-OpenEditDialog ename dia cover barmark spacing)
-        )
-        ;; 2. If NO XData found, treat as a NORMAL POLYLINE
-        (progn
-          (princ "\nObject is not Rebar. Launching PEDIT...")
-          (command "_.pedit" ename)
-        )
-      )
-    )
+  (setq dia (cond ((getreal "\nEnter Bar Diameter (mm) <16>: ")) (t 16.0)))
+  (setq cover (cond ((getreal "\nEnter Concrete Cover (mm) <40>: ")) (t 40.0)))
+  (setq mark (cond ((getstring t "\nEnter Bar Mark <A1>: ")) (t "A1")))
+  (setq remk "Longitudinal Bar")
+  (setq rad (* dia 2.0)) 
+  (setq cv_val (* cover unit_factor)) 
+
+  ;; 2. Layer Management
+  (if (not (tblsearch "LAYER" "RF-LREBAR"))
+    (command "-layer" "m" "RF-LREBAR" "c" "1" "" "")
+    (setvar "CLAYER" "RF-LREBAR")
   )
-  (princ)
-)
 
-;;; --- 3. DIALOG HANDLER ---
-(defun BR-OpenEditDialog (ename dia cover barmark spacing / dcl_id result old_tag)
-  (setq old_tag (strcat barmark " (%%c" (rtos dia 2 0) ")"))
-  (setq dcl_id (load_dialog "BR-Rebar.dcl"))
-  (if (not (new_dialog "bredit_dialog" dcl_id)) (exit))
-  
-  (set_tile "dia" (rtos dia 2 0))
-  (set_tile "cover" (rtos cover 2 0))
-  (set_tile "barmark" barmark)
-  (set_tile "spacing" (itoa spacing))
-  (set_tile "updatetag" "1")
-
-  (action_tile "accept" 
-    "(setq n_dia (atof (get_tile \"dia\")) n_cov (atof (get_tile \"cover\")) n_mar (get_tile \"barmark\") n_spa (atoi (get_tile \"spacing\")) do_tag (get_tile \"updatetag\")) (done_dialog 1)")
-
-  (if (= (start_dialog) 1)
+  ;; 3. Draw the Concrete Face (Guide Line)
+  (setq p1 (getpoint "\nSpecify start point along concrete face: "))
+  (if p1
     (progn
-      (BR-UpdateXdata ename n_dia n_cov n_mar n_spa)
-      ;; Update width in meters
-      (command "_.pedit" ename "_W" (/ n_dia 1000.0) "_X")
-      (if (= do_tag "1")
-        (BR-UpdateAssociatedTag old_tag (strcat n_mar " (%%c" (rtos n_dia 2 0) ")")))
-    )
-  )
-  (unload_dialog dcl_id)
-)
+      (command "_.pline" p1)
+      (while (= 1 (getvar "CMDACTIVE")) (command pause))
+      (setq ent (entlast))
 
-;;; --- 4. HELPERS ---
-(defun BR-UpdateXdata (ename dia cover barmark spacing)
-  (entmod (append (vl-remove-if '(lambda (x) (= -3 (car x))) (entget ename))
-    (list (list -3 (list "REBAR_DATA" (cons 1000 "REBAR_OBJ") (cons 1040 dia) (cons 1040 cover) (cons 1000 barmark) (cons 1070 spacing))))))
-)
-
-(defun BR-UpdateAssociatedTag (oldStr newStr / ss i m m_data)
-  (setq ss (ssget "_X" '((0 . "MULTILEADER"))))
-  (if ss
-    (repeat (setq i (sslength ss))
-      (setq m (ssname ss (setq i (1- i)))
-            m_data (entget m))
-      (if (vl-string-search oldStr (cdr (assoc 304 m_data)))
-        (entmod (subst (cons 304 newStr) (assoc 304 m_data) m_data)))
-    )
-  )
-)
-
-(defun c:BRTAG (/ ss ename xdata dia barmark pt1 tagStr)
-  (setq ss (ssget ":S:E" '((0 . "LWPOLYLINE"))))
-  (if ss
-    (progn
-      (setq ename (ssname ss 0)
-            xdata (cdadr (assoc -3 (entget ename '("REBAR_DATA")))))
-      (if xdata
+      ;; 4. Manual Click for Offset Direction
+      (setq ins_pt (getpoint "\nClick side to Offset (Direction of cover): "))
+      (if ins_pt
         (progn
-          (setq dia (cdr (assoc 1040 xdata))
-                barmark (cdr (assoc 1000 (cdr (member (assoc 1000 xdata) xdata))))
-                tagStr (strcat barmark " (%%c" (rtos dia 2 0) ")"))
-          (setq pt1 (getpoint "\nArrowhead location: "))
-          (command "_.mleader" pt1 pause tagStr)
+          (command "_.offset" cv_val ent ins_pt "")
+          (entdel ent) ;; Delete the original drawn line
+          (setq ent (entlast))
+
+          ;; 5. Reduce Length Prompt (Defaults to Yes)
+          (initget "Yes No")
+          (setq red_len (getkword "\nReduce length at start and end by cover? [Yes/No] <Yes>: "))
+          
+          ;; If user presses Enter (null) or chooses Yes
+          (if (or (null red_len) (= red_len "Yes"))
+            (progn
+              (setq end_param (vlax-curve-getEndParam ent))
+              ;; Safety check: length must be > 2x cover
+              (if (> (vlax-curve-getDistAtParam ent end_param) (* 2 cv_val))
+                (progn
+                  (setq new_start (vlax-curve-getPointAtDist ent cv_val))
+                  (setq new_end   (vlax-curve-getPointAtDist ent (- (vlax-curve-getDistAtParam ent end_param) cv_val)))
+
+                  ;; Update Vertex Index 0 (Start)
+                  (setq elist (entget ent))
+                  (setq elist (subst (cons 10 (list (car new_start) (cadr new_start))) (assoc 10 elist) elist))
+                  (entmod elist)
+
+                  ;; Update Vertex Index -1 (End)
+                  (setq elist (reverse (entget ent)))
+                  (setq elist (subst (cons 10 (list (car new_end) (cadr new_end))) (assoc 10 elist) elist))
+                  (entmod (reverse elist))
+                )
+                (princ "\nWarning: Bar too short to reduce length.")
+              )
+            )
+          )
+
+          ;; 6. Apply Final Rebar Styling
+          (setvar "FILLETRAD" (* rad unit_factor))
+          (command "_.fillet" "_p" ent)
+          (command "_.pedit" ent "_w" (* dia unit_factor) "")
+
+          ;; 7. Attach XData (Using your existing helper)
+          (BR-AttachXData ent dia cover mark remk)
+          
+          (princ (strcat "\nSuccess: Bar " mark " created and offset."))
         )
+        (princ "\nOffset cancelled.")
       )
     )
   )
