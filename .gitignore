@@ -1,3 +1,28 @@
 CSV_TEMP/
 venv/
 .vscode/
+
+# --- AutoCAD Temporary Files ---
+*.bak
+*.dwl
+*.dwl2
+*.tmp
+*.err
+*.log
+*.err
+
+# --- AutoLISP Compiled Files (Optional) ---
+# If you ever use the Visual LISP IDE to compile code
+*.fas
+*.vlx
+
+# --- VS Code Settings ---
+# It is better for other users to use their own settings
+.vscode/
+
+# --- Windows System Files ---
+Thumbs.db
+Desktop.ini
+
+# --- macOS System Files ---
+.DS_Store

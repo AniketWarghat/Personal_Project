@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ApplicationPackage
+    SchemaVersion="1.0"
+    ProductCode="{5c57f348-06fb-4364-8afd-9357551736cb}"
+    Name="AniketRebar"
+    Description="Rebar detailing automation for AutoCAD LT"
+    AppVersion="1.0.0"
+    Author="AniketWarghat">
+
+  <CompanyDetails Name="AniketWarghat" Email="" />
+
+  <Components>
+    <RuntimeRequirements
+        OS="Win64"
+        Platform="AutoCAD LT*"
+        SeriesMin="R24.3"
+        SeriesMax="R26.0" />
+
+    <ComponentEntry
+        AppName="AniketRebarLogic"
+        ModuleName="./Contents/BR-Rebar.lsp"
+        AppDescription="Main Rebar Logic" />
+
+  </Components>
+
+</ApplicationPackage>
